@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="de"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Garmin">
+<meta name="theme-color" content="#08090c">
+<meta name="robots" content="noindex,nofollow">
+<title>Mein Garmin</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+html,body{margin:0;background:#08090c;color:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+#lock{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}
+#lock img{width:84px;height:84px;border-radius:20px}
+#lock h1{font-size:30px;margin:0;letter-spacing:-.03em}
+#lock p{color:#9aa0ab;margin:0;max-width:30ch;line-height:1.45}
+#lock form{display:flex;flex-direction:column;gap:10px;width:min(100%,340px)}
+#lock input{font-size:16px;padding:14px;border-radius:14px;border:1px solid #333845;background:#14161b;color:#f4f5f7}
+#lock button{font-size:16px;font-weight:700;padding:14px;border-radius:14px;border:0;background:#3ee08f;color:#06130c}
+.gm-top{padding-top:env(safe-area-inset-top,0px)}
+.gm{min-height:100vh}
+</style>
+</head><body>
+<div id="lock"><img src="icon-180.png" alt=""><h1>Mein Garmin</h1><p id="lock-msg">Lädt …</p>
+<form id="lock-form" hidden><input id="lock-key" autocomplete="off" placeholder="Schlüssel oder Link einfügen" aria-label="Schlüssel"><button type="submit">Öffnen</button></form></div>
+<div id="dash-root"></div>
+<script src="d3.min.js"></script>
+<script src="shim.js"></script>
+<script>
+(async()=>{
+const msg=t=>{document.getElementById("lock-msg").textContent=t};
+const b64=s=>{s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";return Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
+const fromHash=()=>{const m=(location.hash||"").match(/k=([A-Za-z0-9_-]{40,})/);return m?m[1]:null};
+let key=fromHash();try{if(key)localStorage.setItem("gm-key",key);else key=localStorage.getItem("gm-key")}catch(e){}
+const ask=t=>{msg(t);const f=document.getElementById("lock-form");f.hidden=false;f.onsubmit=e=>{e.preventDefault();const v=document.getElementById("lock-key").value.trim();const m=v.match(/([A-Za-z0-9_-]{40,})\s*$/);if(!m)return msg("Das sieht nicht nach dem Schlüssel aus.");try{localStorage.setItem("gm-key",m[1])}catch(e){}location.hash="k="+m[1];location.reload()}};
+if(!key)return ask("Füge den Schlüssel ein, den du von Claude bekommen hast.");
+let res;try{res=await fetch("daten.enc?t="+Date.now(),{cache:"no-store"})}catch(e){return msg("Keine Verbindung. Bitte später erneut öffnen.")}
+if(!res.ok)return msg("Daten nicht gefunden.");
+const box=await res.json();
+let plain;try{const k=await crypto.subtle.importKey("raw",b64(key),"AES-GCM",false,["decrypt"]);plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(box.iv)},k,b64(box.ct))}catch(e){try{localStorage.removeItem("gm-key")}catch(_){}return ask("Der Schlüssel passt nicht. Bitte neu einfügen.")}
+const B=JSON.parse(new TextDecoder().decode(plain));
+const st=document.createElement("style");st.textContent=B.css;document.head.append(st);
+document.getElementById("dash-root").innerHTML=B.html;
+for(const src of B.scripts){const s=document.createElement("script");s.textContent=src;document.body.append(s)}
+document.getElementById("lock").remove();
+window.__gmStart(B.data);
+})();
+</script>
+</body></html>
