@@ -23,6 +23,7 @@ html,body{margin:0;background:#08090c;color:#f4f5f7;font-family:-apple-system,Bl
 #lock button{font-size:16px;font-weight:700;padding:14px;border-radius:14px;border:0;background:#3ee08f;color:#06130c}
 .gm-top{padding-top:env(safe-area-inset-top,0px)}
 .gm{min-height:100vh}
+#dash-root .gm-stand::after{content:" ↻";font-weight:700}
 #dash-root .gm-dock{bottom:max(6px,calc(env(safe-area-inset-bottom,0px) - 14px))}
 #dash-root .gm{padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
 </style>
@@ -50,6 +51,7 @@ document.getElementById("dash-root").innerHTML=B.html;
 for(const src of B.scripts){const s=document.createElement("script");s.textContent=src;document.body.append(s)}
 document.getElementById("lock").remove();
 window.__gmStart(B.data);
+document.addEventListener("click",e=>{if(e.target.closest(".gm-stand")){e.target.closest(".gm-stand").textContent="Lädt neu …";location.reload()}});
 })();
 </script>
 </body></html>
