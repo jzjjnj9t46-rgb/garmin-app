@@ -23,6 +23,8 @@ html,body{margin:0;background:#08090c;color:#f4f5f7;font-family:-apple-system,Bl
 #lock button{font-size:16px;font-weight:700;padding:14px;border-radius:14px;border:0;background:#3ee08f;color:#06130c}
 .gm-top{padding-top:env(safe-area-inset-top,0px)}
 .gm{min-height:100vh}
+#dash-root .gm-dock{bottom:max(6px,calc(env(safe-area-inset-bottom,0px) - 14px))}
+#dash-root .gm{padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
 </style>
 </head><body>
 <div id="lock"><img src="icon-180.png" alt=""><h1>Mein Garmin</h1><p id="lock-msg">Lädt …</p>
