@@ -24,8 +24,8 @@ html,body{margin:0;background:#eceef1;color:#151a33;font-family:-apple-system,Bl
 .gm-top{padding-top:env(safe-area-inset-top,0px)}
 .gm{min-height:100vh}
 #dash-root .gm-stand::after{content:" ↻";font-weight:700}
-#dash-root .gm-dock{bottom:max(8px,calc(env(safe-area-inset-bottom,0px) - 12px))}
-#dash-root .gm{padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+#dash-root .gm-dock{position:fixed;left:0;right:0;margin:0 auto;bottom:max(8px,calc(env(safe-area-inset-bottom,0px) - 12px))}
+#dash-root .gm{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))}
 </style>
 </head><body>
 <div id="lock"><img src="icon-180.png" alt=""><h1>Mein Garmin</h1><p id="lock-msg">Lädt …</p>
