@@ -44,38 +44,57 @@ html,body{margin:0;background:#eceef1;color:#151a33;font-family:-apple-system,Bl
 (async()=>{
 const msg=t=>{document.getElementById("lock-msg").textContent=t};
 const b64=s=>{s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";return Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
-const fromHash=()=>{const m=(location.hash||"").match(/k=([A-Za-z0-9_-]{40,})/);return m?m[1]:null};
-let key=fromHash();try{if(key)localStorage.setItem("gm-key",key);else key=localStorage.getItem("gm-key")}catch(e){}
-const ask=t=>{msg(t);const f=document.getElementById("lock-form");f.hidden=false;f.onsubmit=e=>{e.preventDefault();const v=document.getElementById("lock-key").value.trim();const m=v.match(/([A-Za-z0-9_-]{40,})\s*$/);if(!m)return msg("Das sieht nicht nach dem Schlüssel aus.");try{localStorage.setItem("gm-key",m[1])}catch(e){}location.hash="k="+m[1];location.reload()}};
-if(!key)return ask("Füge den Schlüssel ein, den du von Claude bekommen hast.");
+const ausLink=()=>{const m=(location.hash||"").match(/k=([A-Za-z0-9_-]{40,})/);return m?m[1]:null};
+const gemerkt=()=>{try{return localStorage.getItem("gm-key")}catch(e){return null}};
+// Gemerkt wird ein Schlüssel erst, wenn er die Daten wirklich öffnet. Ein falscher Link ändert nichts.
+let key=null;const kandidaten=()=>[...new Set([key,ausLink(),gemerkt()].filter(Boolean))];
+const sperre=document.getElementById("lock");
+const ask=t=>{msg(t);const f=document.getElementById("lock-form");f.hidden=false;f.onsubmit=e=>{e.preventDefault();const v=document.getElementById("lock-key").value.trim();const m=v.match(/([A-Za-z0-9_-]{40,})\s*$/);if(!m)return msg("Das sieht nicht nach dem Schlüssel aus.");location.hash="k="+m[1];location.reload()}};
+if(!kandidaten().length)return ask("Füge den Schlüssel ein, den du von Claude bekommen hast.");
 // Sofortstart: zuerst den zuletzt gespeicherten Stand zeigen (verschlüsselt im Gerät), dann im Hintergrund den neuen holen
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
-const lager=async()=>{try{return await caches.open("gm-daten")}catch(e){return null}};
-const holen=async()=>{const r=await fetch("daten.enc?t="+Date.now(),{cache:"no-store"});if(!r.ok)throw new Error("fehlt");return r.text()};
-const merken=async t=>{const c=await lager();if(c)try{await c.put("daten.enc",new Response(t))}catch(e){}};
-const oeffnen=async t=>{const box=JSON.parse(t);const k=await crypto.subtle.importKey("raw",b64(key),"AES-GCM",false,["decrypt"]);return{iv:box.iv,B:JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(box.iv)},k,b64(box.ct))))}};
-let da=null;{const c=await lager(),r=c&&await c.match("daten.enc");if(r)try{da=await oeffnen(await r.text())}catch(e){await c.delete("daten.enc")}}
+const ausSpeicher=async()=>{try{const c=await caches.open("gm-daten"),r=await c.match("daten.enc");return r?await r.text():null}catch(e){return null}};
+const merken=async t=>{try{const c=await caches.open("gm-daten");await c.put("daten.enc",new Response(t));return true}catch(e){return false}};
+const fehler=art=>Object.assign(new Error(art),{art});
+const holen=async()=>{const a=new AbortController(),uhr=setTimeout(()=>a.abort(),15000);
+  try{const r=await fetch("daten.enc?t="+Date.now(),{cache:"no-store",signal:a.signal});if(!r.ok)throw fehler("fehlt");return await r.text()}
+  catch(e){throw e.art?e:fehler("netz")}finally{clearTimeout(uhr)}};
+const paket=t=>{try{const b=JSON.parse(t);if(b&&b.iv&&b.ct)return b}catch(e){}throw fehler("kaputt")};
+const oeffnen=async box=>{for(const k of kandidaten()){try{const s=await crypto.subtle.importKey("raw",b64(k),"AES-GCM",false,["decrypt"]);const roh=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(box.iv)},s,b64(box.ct));
+      const B=JSON.parse(new TextDecoder().decode(roh));key=k;try{localStorage.setItem("gm-key",k)}catch(e){}return{iv:box.iv,B}}catch(e){}}
+  throw fehler("schluessel")};
+let da=null;{const t=await ausSpeicher();if(t)try{da=await oeffnen(paket(t))}catch(e){}}
 const ausLager=!!da;
-if(!da){let t;try{t=await holen()}catch(e){return msg(e.message==="fehlt"?"Daten nicht gefunden.":"Keine Verbindung. Bitte später erneut öffnen.")}
-  try{da=await oeffnen(t)}catch(e){try{localStorage.removeItem("gm-key")}catch(_){}return ask("Der Schlüssel passt nicht. Bitte neu einfügen.")}merken(t)}
+if(!da)try{const t=await holen();da=await oeffnen(paket(t));await merken(t)}
+  catch(e){if(e.art==="schluessel")return ask("Der Schlüssel passt nicht. Bitte neu einfügen.");
+    return msg(e.art==="fehlt"?"Daten nicht gefunden.":e.art==="kaputt"?"Die Daten kamen unvollständig an. Bitte erneut öffnen.":"Keine Verbindung. Bitte später erneut öffnen.")}
 const B=da.B;
 const st=document.createElement("style");st.textContent=B.css;document.head.append(st);
 document.getElementById("dash-root").innerHTML=B.html;
 for(const src of B.scripts){const s=document.createElement("script");s.textContent=src;document.body.append(s)}
-try{await document.fonts.load('700 16px Archivo')}catch(e){}
+try{await Promise.race([document.fonts.load('700 16px Archivo'),new Promise(r=>setTimeout(r,1500))])}catch(e){}
 window.__gmStart(B.data);
-{const l=document.getElementById("lock");l.classList.add("geht");setTimeout(()=>l.remove(),600)}
+{sperre.classList.add("geht");setTimeout(()=>sperre.remove(),600)}
 // Neuer Stand: nur Daten geändert → Zahlen tauschen sich an Ort und Stelle. Neues Design → beim nächsten Weglegen neu laden.
 const huelle=x=>x.html+x.css+x.scripts.join("");
-let iv=da.iv,laeuft=null,neuLaden=false,zuletzt=0,beruehrt=false;
+let iv=da.iv,erstellt=B.erstellt||"",laeuft=null,neuLaden=false,zuletzt=0,beruehrt=false;
 addEventListener("touchstart",()=>{beruehrt=true},{once:true,passive:true});addEventListener("pointerdown",()=>{beruehrt=true},{once:true,passive:true});
-const frisch=()=>laeuft||(laeuft=(async()=>{try{const t=await holen();zuletzt=Date.now();const box=JSON.parse(t);if(box.iv===iv)return"gleich";const n=await oeffnen(t);await merken(t);iv=n.iv;
-    if(huelle(n.B)!==huelle(B)){neuLaden=true;if(!beruehrt&&performance.now()<6000){location.reload()}return"design"}
-    window.__gmNeu(n.B.data);return"neu"}catch(e){return"fehler"}finally{laeuft=null}})());
+// Von selbst höchstens einmal in zehn Minuten neu laden, sonst droht eine Schleife
+const selbstNeu=()=>{try{if(Date.now()-Number(sessionStorage.getItem("gm-neu")||0)<600000)return;sessionStorage.setItem("gm-neu",String(Date.now()))}catch(e){return}location.reload()};
+const frisch=()=>laeuft||(laeuft=(async()=>{try{const t=await holen();zuletzt=Date.now();const box=paket(t);if(box.iv===iv)return"gleich";const n=await oeffnen(box);
+    if((n.B.erstellt||"")<erstellt)return"gleich";   // ein älterer Stand (z. B. aus einem Zwischenspeicher) ersetzt nie den neueren
+    const gespeichert=await merken(t),neuesDesign=huelle(n.B)!==huelle(B)||!window.__gmNeu;
+    if(neuesDesign){if(!gespeichert)return"voll";neuLaden=true;iv=n.iv;erstellt=n.B.erstellt||"";if(!beruehrt&&performance.now()<6000)selbstNeu();return"design"}
+    window.__gmNeu(n.B.data);iv=n.iv;erstellt=n.B.erstellt||"";return"neu"}
+  catch(e){return e.art||"fehler"}finally{laeuft=null}})());
 if(ausLager)frisch();
-document.addEventListener("visibilitychange",()=>{if(document.hidden){if(neuLaden)location.reload()}else if(Date.now()-zuletzt>60000){beruehrt=false;frisch()}});
-document.addEventListener("click",async e=>{const s=e.target.closest(".gm-stand");if(!s)return;e.preventDefault();const vorher=s.textContent;s.textContent="Lädt neu …";const r=await frisch();
-  if(r==="design"||neuLaden)return location.reload();if(r==="neu")return;s.textContent=r==="fehler"?"Kein Netz":"Ist aktuell";setTimeout(()=>{s.textContent=vorher},1400)});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){if(neuLaden)selbstNeu()}else if(Date.now()-zuletzt>60000){beruehrt=false;frisch()}});
+// Tippen auf „Stand“: Meldung als eigener Hinweis, der Knopf selbst bleibt unverändert
+const sag=t=>window.GM&&window.GM.hinweis&&window.GM.hinweis(t);
+document.addEventListener("click",async e=>{if(!e.target.closest(".gm-stand"))return;e.preventDefault();sag("Lädt neu …");const r=await frisch();
+  if(r==="design"||neuLaden)return location.reload();
+  if(r==="schluessel"){document.body.append(sperre);sperre.classList.remove("geht");ask("Die neuen Daten brauchen einen neuen Schlüssel. Bitte einfügen.");return}
+  sag({neu:"Neue Zahlen geladen",gleich:"Ist aktuell",netz:"Kein Netz",voll:"Speicher voll"}[r]||"Das hat nicht geklappt. Später noch einmal.")});
 })();
 </script>
 </body></html>
