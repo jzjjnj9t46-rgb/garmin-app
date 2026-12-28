@@ -16,6 +16,8 @@ window.dash={colors:["#ff7a33","#38d3f5","#3ee08f","#9d8cff","#ff4f88","#ffc247"
   draw:(n,fn)=>{if(fn===undefined){if(loaded)document.querySelectorAll(`[data-draw="${n}"]`).forEach(runEl);return}draws[n]=fn},
   onData:fn=>{onDataFns.push(fn);try{fn()}catch(e){console.error(e)}},
   params:()=>({}),setParams(){},resetParams(){},setLink(){},refresh(){}};
+// Frische Daten ohne Neuladen: Rechnungen neu, dann alles neu zeichnen
+window.__gmNeu=data=>{Object.assign(D,data);Object.keys(cache).forEach(k=>delete cache[k]);onDataFns.forEach(f=>{try{f()}catch(e){console.error(e)}});runAll()};
 window.__gmStart=data=>{
   Object.assign(D,data);loaded=true;
   onDataFns.forEach(f=>{try{f()}catch(e){console.error(e)}});

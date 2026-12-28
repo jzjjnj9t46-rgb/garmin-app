@@ -13,7 +13,10 @@
 <link rel="apple-touch-icon" href="icon-180.png?v=2">
 <link rel="apple-touch-startup-image" href="start.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)">
 <link rel="icon" href="icon-180.png?v=2">
+<link rel="preload" href="schrift-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+@font-face{font-family:Archivo;font-style:normal;font-weight:400 800;font-stretch:75% 110%;font-display:block;src:url(schrift-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Archivo;font-style:normal;font-weight:400 800;font-stretch:75% 110%;font-display:block;src:url(schrift-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 html,body{margin:0;background:#eceef1;color:#151a33;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%}
 #lock{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center;background:linear-gradient(180deg,#1a2052,#0a0d26);color:#fff;transition:opacity .45s ease,transform .6s cubic-bezier(.2,.9,.2,1)}
 #lock.geht{opacity:0;transform:scale(1.04);pointer-events:none}
@@ -45,17 +48,34 @@ const fromHash=()=>{const m=(location.hash||"").match(/k=([A-Za-z0-9_-]{40,})/);
 let key=fromHash();try{if(key)localStorage.setItem("gm-key",key);else key=localStorage.getItem("gm-key")}catch(e){}
 const ask=t=>{msg(t);const f=document.getElementById("lock-form");f.hidden=false;f.onsubmit=e=>{e.preventDefault();const v=document.getElementById("lock-key").value.trim();const m=v.match(/([A-Za-z0-9_-]{40,})\s*$/);if(!m)return msg("Das sieht nicht nach dem Schlüssel aus.");try{localStorage.setItem("gm-key",m[1])}catch(e){}location.hash="k="+m[1];location.reload()}};
 if(!key)return ask("Füge den Schlüssel ein, den du von Claude bekommen hast.");
-let res;try{res=await fetch("daten.enc?t="+Date.now(),{cache:"no-store"})}catch(e){return msg("Keine Verbindung. Bitte später erneut öffnen.")}
-if(!res.ok)return msg("Daten nicht gefunden.");
-const box=await res.json();
-let plain;try{const k=await crypto.subtle.importKey("raw",b64(key),"AES-GCM",false,["decrypt"]);plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(box.iv)},k,b64(box.ct))}catch(e){try{localStorage.removeItem("gm-key")}catch(_){}return ask("Der Schlüssel passt nicht. Bitte neu einfügen.")}
-const B=JSON.parse(new TextDecoder().decode(plain));
+// Sofortstart: zuerst den zuletzt gespeicherten Stand zeigen (verschlüsselt im Gerät), dann im Hintergrund den neuen holen
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+const lager=async()=>{try{return await caches.open("gm-daten")}catch(e){return null}};
+const holen=async()=>{const r=await fetch("daten.enc?t="+Date.now(),{cache:"no-store"});if(!r.ok)throw new Error("fehlt");return r.text()};
+const merken=async t=>{const c=await lager();if(c)try{await c.put("daten.enc",new Response(t))}catch(e){}};
+const oeffnen=async t=>{const box=JSON.parse(t);const k=await crypto.subtle.importKey("raw",b64(key),"AES-GCM",false,["decrypt"]);return{iv:box.iv,B:JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(box.iv)},k,b64(box.ct))))}};
+let da=null;{const c=await lager(),r=c&&await c.match("daten.enc");if(r)try{da=await oeffnen(await r.text())}catch(e){await c.delete("daten.enc")}}
+const ausLager=!!da;
+if(!da){let t;try{t=await holen()}catch(e){return msg(e.message==="fehlt"?"Daten nicht gefunden.":"Keine Verbindung. Bitte später erneut öffnen.")}
+  try{da=await oeffnen(t)}catch(e){try{localStorage.removeItem("gm-key")}catch(_){}return ask("Der Schlüssel passt nicht. Bitte neu einfügen.")}merken(t)}
+const B=da.B;
 const st=document.createElement("style");st.textContent=B.css;document.head.append(st);
 document.getElementById("dash-root").innerHTML=B.html;
 for(const src of B.scripts){const s=document.createElement("script");s.textContent=src;document.body.append(s)}
+try{await document.fonts.load('700 16px Archivo')}catch(e){}
 window.__gmStart(B.data);
-{const l=document.getElementById("lock");setTimeout(()=>{l.classList.add("geht");setTimeout(()=>l.remove(),600)},250)}
-document.addEventListener("click",e=>{if(e.target.closest(".gm-stand")){e.target.closest(".gm-stand").textContent="Lädt neu …";location.reload()}});
+{const l=document.getElementById("lock");l.classList.add("geht");setTimeout(()=>l.remove(),600)}
+// Neuer Stand: nur Daten geändert → Zahlen tauschen sich an Ort und Stelle. Neues Design → beim nächsten Weglegen neu laden.
+const huelle=x=>x.html+x.css+x.scripts.join("");
+let iv=da.iv,laeuft=null,neuLaden=false,zuletzt=0,beruehrt=false;
+addEventListener("touchstart",()=>{beruehrt=true},{once:true,passive:true});addEventListener("pointerdown",()=>{beruehrt=true},{once:true,passive:true});
+const frisch=()=>laeuft||(laeuft=(async()=>{try{const t=await holen();zuletzt=Date.now();const box=JSON.parse(t);if(box.iv===iv)return"gleich";const n=await oeffnen(t);await merken(t);iv=n.iv;
+    if(huelle(n.B)!==huelle(B)){neuLaden=true;if(!beruehrt&&performance.now()<6000){location.reload()}return"design"}
+    window.__gmNeu(n.B.data);return"neu"}catch(e){return"fehler"}finally{laeuft=null}})());
+if(ausLager)frisch();
+document.addEventListener("visibilitychange",()=>{if(document.hidden){if(neuLaden)location.reload()}else if(Date.now()-zuletzt>60000){beruehrt=false;frisch()}});
+document.addEventListener("click",async e=>{const s=e.target.closest(".gm-stand");if(!s)return;e.preventDefault();const vorher=s.textContent;s.textContent="Lädt neu …";const r=await frisch();
+  if(r==="design"||neuLaden)return location.reload();if(r==="neu")return;s.textContent=r==="fehler"?"Kein Netz":"Ist aktuell";setTimeout(()=>{s.textContent=vorher},1400)});
 })();
 </script>
 </body></html>
